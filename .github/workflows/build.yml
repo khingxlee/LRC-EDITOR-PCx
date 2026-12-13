@@ -1,0 +1,49 @@
+name: Build LRC Editor
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure
+        run: cmake -S . -B out -A x64
+
+      - name: Compile
+        run: cmake --build out --config Release
+
+      - name: Collect the exe
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item out/Release/LRCEditor.exe dist/LRCEditor.exe
+          Write-Host ("LRCEditor.exe: {0:N0} KB" -f ((Get-Item dist/LRCEditor.exe).Length / 1KB))
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: LRCEditor
+          path: dist/LRCEditor.exe
+          if-no-files-found: error
+
+      - name: Publish release (tags only)
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tags = @(gh release list --limit 200 --json tagName --jq '.[].tagName')
+          if ($tags -contains $env:GITHUB_REF_NAME) {
+            gh release upload $env:GITHUB_REF_NAME dist/LRCEditor.exe --clobber
+          } else {
+            gh release create $env:GITHUB_REF_NAME dist/LRCEditor.exe --title $env:GITHUB_REF_NAME --generate-notes
+          }
